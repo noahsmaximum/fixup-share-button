@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitter/X Fixup Share Button
 // @namespace    https://github.com/games906/fixup-share-button
-// @version      1.0.0
+// @version      1.1.0
 // @description  Adds a share button to Twitter/X posts that copies a fixupx.com link to the clipboard for better embeds.
 // @author       games906
 // @match        https://twitter.com/*
@@ -18,8 +18,10 @@
 
     const BUTTON_MARKER = 'data-fixup-share-button';
     const ICON_SVG = `
-        <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="currentColor">
-            <path d="M12 2.59l5.7 5.7-1.41 1.42L13 6.41V16h-2V6.41l-3.3 3.3-1.41-1.42L12 2.59zM21 15h-2v5H5v-5H3v7h18v-7z"></path>
+        <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="currentColor">
+            <path d="M16.5 8H14v2h2.5a3 3 0 0 1 0 6H14v2h2.5a5 5 0 0 0 0-10zm-9 8H10v-2H7.5a3 3 0 0 1 0-6H10V6H7.5a5 5 0 0 0 0 10zM8 13h8v-2H8v2z"></path>
+            <path d="M19.5 2.2l.55 1.65 1.65.55-1.65.55-.55 1.65-.55-1.65L17.3 4.4l1.65-.55z"></path>
+            <path d="M4.5 17.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"></path>
         </svg>
     `;
 
