@@ -10,7 +10,7 @@ A [Violentmonkey](https://violentmonkey.github.io/) / [Tampermonkey](https://www
 1. Install a userscript manager:
    - [Violentmonkey](https://violentmonkey.github.io/) (recommended)
    - [Tampermonkey](https://www.tampermonkey.net/)
-2. Open [`fixup-share-button.user.js`](./fixup-share-button.user.js) in raw view.
+2. Open [`fixup-share-button.user.js`](./fixup-share-button.user.js) in raw view (click that link and look for "RAW" on the right and click.)
 3. Your userscript manager will prompt you to install it. Confirm.
 4. Reload any open Twitter/X tabs.
 
