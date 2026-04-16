@@ -27,7 +27,19 @@ Each tweet's action bar will have a new chain-link icon next to the existing sha
 
 ## Apple Shortcuts version (iOS / iPadOS / macOS)
 
-To get the same fixup behavior from the system share sheet, build a shortcut that rewrites the host and then re-opens the share sheet with the fixed URL. Apple doesn't ship an importable text format for shortcuts, so recreate it in the Shortcuts app:
+Get the same fixup behavior from the system share sheet on Apple devices.
+
+### Quick install
+
+Download [`Twitter Link Fix.shortcut`](./Twitter%20Link%20Fix.shortcut) and open it on your iPhone, iPad, or Mac. The Shortcuts app will prompt you to add it. Once installed, the shortcut appears in the system share sheet under **Share** → **Twitter Link Fix**.
+
+> If the download opens as text or doesn't trigger Shortcuts, tap the file in the repo's GitHub page and use the **Download raw file** button, then open it from Files / Finder.
+>
+> You may also need to enable **Settings → Shortcuts → Allow Untrusted Shortcuts** (iOS) before a downloaded shortcut can be added.
+
+### Build it yourself
+
+Prefer to assemble it manually (or customize it)? Recreate it in the Shortcuts app:
 
 1. Open **Shortcuts** → **+** (new shortcut).
 2. Tap the shortcut's settings (the **ⓘ** or details button), then:
@@ -42,11 +54,11 @@ To get the same fixup behavior from the system share sheet, build a shortcut tha
    | 3 | **Replace Text** | Toggle **Regular Expression** on. Find: `https?://(www\.\|mobile\.)?twitter\.com` → Replace: `https://fxtwitter.com`. Text: *Updated Text* (output of step 2). |
    | 4 | **Share** | Input: *Updated Text* (output of step 3). |
 
-4. Name it something like **Fixup Link** and save.
+4. Name it something like **Twitter Link Fix** and save.
 
 ### Usage
 
-In Safari, Twitter/X, or anywhere a tweet URL shows up, tap **Share** → **Fixup Link**. The rewritten URL is handed back to the share sheet so you can send it to Messages, Discord, Slack, etc. — the receiving app will then render a proper preview.
+In Safari, Twitter/X, or anywhere a tweet URL shows up, tap **Share** → **Twitter Link Fix**. The rewritten URL is handed back to the share sheet so you can send it to Messages, Discord, Slack, etc. — the receiving app will then render a proper preview.
 
 ### Notes
 
