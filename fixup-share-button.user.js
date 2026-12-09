@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitter/X Fixup Share Button
 // @namespace    https://github.com/noahsmaximum/fixup-share-button
-// @version      1.4.0
+// @version      1.5.0
 // @description  Adds a dropdown share button to Twitter/X posts: copy a fixupx.com/fxtwitter.com link, download the tweet's video, or convert it to a GIF right in the browser.
 // @author       noahsmaximum
 // @match        https://twitter.com/*
@@ -30,7 +30,7 @@
     // GIF limits (keeps memory/time sane on long videos)
     const MAX_GIF_SECONDS = 60;
     const MAX_GIF_FRAMES = 900;
-    const PALETTE_SAMPLES = 10;
+    const PALETTE_SAMPLES = 16;
 
     const ICONS = {
         share: `
@@ -84,14 +84,17 @@
     // ---------- Settings ----------
 
     const SETTINGS_KEY = 'fixupGifSettings';
-    const DEFAULT_SETTINGS = { size: 480, fps: 15, quality: 'balanced' };
+    const DEFAULT_SETTINGS = { size: 640, fps: 15, quality: 'balanced' };
 
     // colors: palette size (incl. transparent slot). threshold: how different a
     // pixel must be from what's already shown before it gets redrawn.
+
+    // dither: strength of ordered (Bayer) dithering, which smooths gradients and
+    // stays stable from frame to frame.
     const QUALITY = {
-        small:    { colors: 64,  threshold: 22 },
-        balanced: { colors: 128, threshold: 14 },
-        high:     { colors: 256, threshold: 7 },
+        small:    { colors: 256, threshold: 5, dither: 10 },
+        balanced: { colors: 256, threshold: 3, dither: 12 },
+        high:     { colors: 256, threshold: 1.5, dither: 14 },
     };
 
     function loadSettings() {
@@ -413,8 +416,9 @@
         };
     }
 
-    // Colors are bucketed to 15-bit (5 bits per channel) for histogram + lookup.
-    const BIN = (r, g, b) => ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    // Colors are bucketed to 18-bit (6 bits per channel) for histogram + lookup.
+    const BINS = 1 << 18;
+    const BIN = (r, g, b) => ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
 
     function accumulateHistogram(data, hist, sums) {
         for (let j = 0; j < data.length; j += 4) {
@@ -428,13 +432,13 @@
 
     // Median cut over the histogram bins -> up to maxColors colors.
     function buildPalette(hist, sums, maxColors) {
-        const comp = (b, ch) => (ch === 0 ? (b >> 10) & 31 : ch === 1 ? (b >> 5) & 31 : b & 31);
+        const comp = (b, ch) => (ch === 0 ? (b >> 12) & 63 : ch === 1 ? (b >> 6) & 63 : b & 63);
         const bins = [];
         for (let i = 0; i < hist.length; i++) if (hist[i]) bins.push(i);
         if (!bins.length) bins.push(0);
 
         const makeBox = (arr) => {
-            const mins = [31, 31, 31];
+            const mins = [63, 63, 63];
             const maxs = [0, 0, 0];
             let count = 0;
             for (const b of arr) {
@@ -489,13 +493,13 @@
         return { palette, colors: boxes.length };
     }
 
-    // Nearest palette entry for every 15-bit bin.
+    // Nearest palette entry per 18-bit bin, filled lazily (-1 = not yet known).
     function buildLookup(palette, colors) {
-        const lut = new Uint8Array(32768);
-        for (let k = 0; k < 32768; k++) {
-            const r = (((k >> 10) & 31) << 3) | 4;
-            const g = (((k >> 5) & 31) << 3) | 4;
-            const b = ((k & 31) << 3) | 4;
+        const lut = new Int16Array(BINS).fill(-1);
+        const nearest = (k) => {
+            const r = (((k >> 12) & 63) << 2) | 2;
+            const g = (((k >> 6) & 63) << 2) | 2;
+            const b = ((k & 63) << 2) | 2;
             let best = 0;
             let bestD = Infinity;
             for (let i = 0; i < colors; i++) {
@@ -506,8 +510,13 @@
                 if (d < bestD) { bestD = d; best = i; if (d === 0) break; }
             }
             lut[k] = best;
-        }
-        return lut;
+            return best;
+        };
+        return (r, g, b) => {
+            const k = BIN(r, g, b);
+            const v = lut[k];
+            return v >= 0 ? v : nearest(k);
+        };
     }
 
     // ---------- Video frame grabbing ----------
@@ -818,13 +827,15 @@
             canvas.width = w;
             canvas.height = h;
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high'; // proper downscaling, less aliasing
             const lastT = Math.max(0, (isFinite(dur) ? dur : end) - 0.001);
             const times = [];
             for (let i = 0; i < frameCount; i++) times.push(Math.min(start + i / fps, lastT));
 
             // Pass 1: sample frames for one shared palette (no flicker).
-            const hist = new Uint32Array(32768);
-            const sums = new Float64Array(32768 * 3);
+            const hist = new Uint32Array(BINS);
+            const sums = new Float64Array(BINS * 3);
             const samples = Math.min(PALETTE_SAMPLES, frameCount);
             for (let s = 0; s < samples; s++) {
                 check();
@@ -835,7 +846,7 @@
                 progress('Building palette…', 0.3 + (0.06 * (s + 1)) / samples);
             }
             const { palette, colors } = buildPalette(hist, sums, q.colors - 1); // last slot = transparent
-            const lut = buildLookup(palette, colors);
+            const lookup = buildLookup(palette, colors);
             let palBits = 1;
             while ((1 << palBits) < colors + 1) palBits++;
             const palSize = 1 << palBits;
@@ -844,6 +855,18 @@
             const thrSq = q.threshold * q.threshold * 9;
 
             // Pass 2: capture, diff against what's already on screen, crop, encode.
+            const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+            const dith = new Int8Array(w * h);
+            if (q.dither) {
+                for (let y = 0, p = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++, p++) dith[p] = Math.round(((BAYER[(y & 3) * 4 + (x & 3)] - 7.5) / 16) * q.dither);
+                }
+            }
+            const clamp = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+            const mapPx = (r, g, b, p) => {
+                const o = dith[p];
+                return o ? lookup(clamp(r + o), clamp(g + o), clamp(b + o)) : lookup(r, g, b);
+            };
             const shown = new Uint8Array(w * h); // palette index currently displayed per pixel
             const cur = new Uint8Array(w * h);
             const frames = [];
@@ -855,7 +878,7 @@
                 const d = ctx.getImageData(0, 0, w, h).data;
                 let minX = w, minY = h, maxX = -1, maxY = -1;
                 if (!last) {
-                    for (let p = 0, j = 0; p < cur.length; p++, j += 4) cur[p] = lut[BIN(d[j], d[j + 1], d[j + 2])];
+                    for (let p = 0, j = 0; p < cur.length; p++, j += 4) cur[p] = mapPx(d[j], d[j + 1], d[j + 2], p);
                     shown.set(cur);
                     minX = 0; minY = 0; maxX = w - 1; maxY = h - 1;
                 } else {
@@ -866,7 +889,7 @@
                             const s = shown[p] * 3;
                             const dr = r - palette[s], dg = g - palette[s + 1], db = b - palette[s + 2];
                             if (2 * dr * dr + 4 * dg * dg + 3 * db * db <= thrSq) { cur[p] = trans; continue; }
-                            const ni = lut[BIN(r, g, b)];
+                            const ni = mapPx(r, g, b, p);
                             if (ni === shown[p]) { cur[p] = trans; continue; }
                             cur[p] = ni;
                             shown[p] = ni;
@@ -1350,9 +1373,9 @@
         });
 
         const qList = [
-            ['small', 'Small', 'Smallest file: 64 colors, more aggressive frame reuse'],
-            ['balanced', 'Balanced', '128 colors, good size/quality trade-off'],
-            ['high', 'High', '256 colors, redraws subtle changes (bigger file)'],
+            ['small', 'Small', '256 colors, dithered, reuses near-identical pixels'],
+            ['balanced', 'Balanced', '256 colors, dithered gradients, good size/quality trade-off'],
+            ['high', 'High', '256 colors, redraws subtle changes (biggest file)'],
         ];
         const qChips = qList.map(([val, label, tip]) => {
             const b = chip(label, () => {
